@@ -5,13 +5,14 @@ import { Mixer } from './audio/mixer';
 import { Music } from './audio/music';
 import { StemMusic, dropStems, loadStems, type MusicPlayer, type StemBuffers } from './audio/stems';
 import { ENGINES, Sfx } from './audio/sfx';
+import { UiSound } from './audio/ui';
 import { LAYERS, PICKUPS, TRAFFIC, WORLD, type Difficulty, type PickupKind } from './config';
 import { EndlessTimeline, LAP, stationSpans, type Station } from './game/endless';
 import { ENDLESS_ID, LEVELS, type LevelDef } from './game/levels';
 import { Race, type Cue, type RaceEvent } from './game/race';
 import { Approach, writeTraffic, type TrafficGroup, type TrafficSpan } from './game/trafficChart';
 import { flushScores, submitScore } from './game/online';
-import { addRecord, levelUnlocked, markPassed, qualifies, save, vehicleUnlocked } from './game/save';
+import { addRecord, levelUnlocked, markPassed, qualifies, recordsFor, save, vehicleUnlocked } from './game/save';
 import { barDuration, sectionAt } from './game/song';
 import { VEHICLES, vehicleById, type Vehicle, type VehicleId } from './game/vehicles';
 import { setLang, t, type TextKey } from './i18n';
@@ -19,7 +20,7 @@ import { startGamepad, usingPad } from './input/gamepad';
 import { usingTouch, watchTouch } from './input/touch';
 import { playBoot } from './ui/boot';
 import { Hud } from './ui/hud';
-import { Menus } from './ui/menus';
+import { Menus, STATION_FREQ, type PauseInfo } from './ui/menus';
 import { TouchPad, type PadAction } from './ui/touchpad';
 import { PlayerCar } from './world/car';
 import { CueLines } from './world/cues';
@@ -49,6 +50,9 @@ const mixer = new Mixer();
 mixer.setVolumes(save.musicVolume, save.sfxVolume);
 const clock = new AudioClock(mixer.ctx);
 const sfx = new Sfx(mixer);
+const ui = new UiSound();
+ui.setVolume(save.sfxVolume);
+stage.shakeOn = save.shake;
 
 type Phase = 'menu' | 'racing' | 'paused' | 'results';
 let phase: Phase = 'menu';
@@ -91,9 +95,17 @@ const menus = new Menus(container, {
   quit: () => quitToMenu(),
   settingsChanged: () => {
     mixer.setVolumes(save.musicVolume, save.sfxVolume);
+    ui.setVolume(save.sfxVolume);
+    stage.shakeOn = save.shake;
     hud.relabel();
+    hud.setTrack(trackLabel());
     touchPad.relabel();
   },
+  // El coche que se está mirando en la elección, en la carretera de fondo. En carrera no se toca.
+  preview: (id) => {
+    if (phase !== 'racing' && phase !== 'paused') car.setup(road, vehicleById(id));
+  },
+  sound: (kind) => ui.play(kind),
   saveRecord: (name) => {
     if (!race) return;
     const entry = {
@@ -146,7 +158,27 @@ function songGroups(lvl: LevelDef): TrafficGroup[] {
 
 const stationGroups = (st: Station): TrafficGroup[] => writeGroups(stationSpans(st), st.level, st.lap, 100 + st.n);
 
-const clockText = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+const clockText = (sec: number): string => {
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+};
+
+/** Vuelta del dial en el infinito, para el rótulo de la barra de la canción. */
+let trackLap = 0;
+
+/** Lo que pone encima de la barra de la canción. */
+function trackLabel(): string {
+  return endless ? `${t('endless')} · ${t('lapN', { n: trackLap + 1 })}` : `${t('level', { n: level.id })} · ${t(`level${level.id}` as TextKey)}`;
+}
+
+/** Cartel del principio de la carrera: nivel, emisora y género. */
+function introCard(): void {
+  if (endless) {
+    hud.intro('Night Shift FM', t('endless'), t('endlessDesc'));
+    return;
+  }
+  hud.intro(t('level', { n: level.id }), t(`level${level.id}` as TextKey), `${STATION_FREQ[level.id - 1]} FM · ${t(`genre${level.id}` as TextKey)} · ${t('bpm', { n: level.song.bpm })}`);
+}
 
 function songTime(perfMs: number): number {
   return music ? clock.heardAt(perfMs) - music.startTime : 0;
@@ -194,7 +226,7 @@ function startRace(levelId: number, vehicleId: VehicleId): void {
   }
   const lvl = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
   hud.setVisible(false);
-  menus.loading(cancelLoading);
+  menus.loading(lvl.id, cancelLoading);
   phase = 'menu';
   const stems = lvl.song.stems
     ? loadStems(mixer.ctx, lvl.song.stems).catch((err) => {
@@ -210,7 +242,7 @@ function startRace(levelId: number, vehicleId: VehicleId): void {
 
 function startEndless(veh: Vehicle, token: number): void {
   hud.setVisible(false);
-  menus.loading(cancelLoading);
+  menus.loading(ENDLESS_ID, cancelLoading);
   phase = 'menu';
   // Las canciones enteras de los niveles ocupan mucho: el infinito carga las suyas por trozos.
   dropStems();
@@ -272,6 +304,9 @@ function launch(lvl: LevelDef, veh: Vehicle, r: Race, m: MusicPlayer, kc: Cue | 
   sfx.engineStart(ENGINES[vehicle.id]);
   hud.setAccent(level.accent);
   hud.clearMessages();
+  trackLap = 0;
+  hud.setTrack(trackLabel());
+  introCard();
   hud.setVisible(true);
   menus.hide();
   phase = 'racing';
@@ -308,6 +343,8 @@ function switchStation(r: Race, st: Station): void {
   lines?.setRoad(road);
   r.windowScale = Math.pow(LAP.window, st.lap);
   hud.setAccent(level.accent);
+  trackLap = st.lap;
+  hud.setTrack(trackLabel());
   bendObject(stage.scene);
 }
 
@@ -320,7 +357,20 @@ function pauseRace(): void {
   // Los botones táctiles quedarían encima del menú y se comerían sus toques (pausa sobre
   // «Volver», flechas sobre «Salir al menú»). Al seguir, el fotograma los vuelve a sacar.
   touchPad.setVisible(false);
-  menus.pause();
+  menus.pause(pauseInfo());
+}
+
+/** Lo que enseña la pausa: dónde estás y cuánto llevas. */
+function pauseInfo(): PauseInfo {
+  const songT = songTime(performance.now());
+  const end = race?.endTime ?? Infinity;
+  return {
+    level: playingId(),
+    vehicle: vehicle.id,
+    score: race?.score ?? 0,
+    progress: Number.isFinite(end) ? Math.min(1, Math.max(0, songT / end)) : null,
+    time: clockText(songT),
+  };
 }
 
 function resumeRace(): void {
@@ -374,6 +424,15 @@ function endRace(r: Race, songT: number): void {
   }
   hud.setVisible(false);
   hud.clearMessages();
+  const hits = stats.perfect + stats.good;
+  const fails = stats.badShift + stats.missed;
+  const extra = {
+    stats: { perfect: stats.perfect, good: stats.good, fails, crashes: stats.crash },
+    accuracy: hits + fails > 0 ? hits / (hits + fails) : 0,
+    bestStreak: r.bestStreak,
+    // Antes de guardar el récord de esta partida, que los resultados guardan al abrirse.
+    prevBest: recordsFor(playingId(), save.difficulty)[0]?.score ?? null,
+  };
   if (endless) {
     // El infinito solo se acaba calando el motor: no hay nota ni desbloqueos.
     const st = endless.timeline.stationAt(songT);
@@ -384,7 +443,7 @@ function endRace(r: Race, songT: number): void {
       finished: false,
       score: r.score,
       grade: '',
-      stats: { perfect: stats.perfect, good: stats.good, fails: stats.badShift + stats.missed, crashes: stats.crash },
+      ...extra,
       unlocked: [],
       newRecord: qualifies(ENDLESS_ID, save.difficulty, r.score),
       hasNext: false,
@@ -404,7 +463,7 @@ function endRace(r: Race, songT: number): void {
     finished,
     score: r.score,
     grade: r.grade(),
-    stats: { perfect: stats.perfect, good: stats.good, fails: stats.badShift + stats.missed, crashes: stats.crash },
+    ...extra,
     unlocked,
     newRecord: finished && qualifies(level.id, save.difficulty, r.score),
     hasNext: level.id < LEVELS.length && levelUnlocked(level.id + 1),
@@ -422,8 +481,13 @@ function handleEvent(ev: RaceEvent): void {
       }
       sfx.shift(ev.quality === 'perfect');
       if (ev.raised) sfx.pickup('multiplier');
-      // El cambio que cierra un nitro vale el doble, y se dice.
-      hud.judge((ev.quality === 'perfect' ? t('perfect') : t('good')) + (ev.nitro ? ' ×2' : ''), ev.quality);
+      // El cambio que cierra un nitro vale el doble, y se dice. En un «bien» se dice también si
+      // fue pronto o tarde: así se corrige el tiempo sin adivinar.
+      hud.judge(
+        (ev.quality === 'perfect' ? t('perfect') : t('good')) + (ev.nitro ? ' ×2' : ''),
+        ev.quality,
+        ev.quality === 'good' ? (ev.cue.judgedAt < ev.cue.time ? t('early') : t('late')) : '',
+      );
       stage.kick(ev.quality === 'perfect' ? 0.3 : 0.15);
       break;
     case 'badShift':
@@ -439,6 +503,7 @@ function handleEvent(ev: RaceEvent): void {
     case 'crash':
       sfx.crash();
       hud.judge(t('crash'), 'bad');
+      hud.hit();
       stage.kick(1);
       speed *= 1 - WORLD.crashSlowdown;
       invulnerable = WORLD.crashInvulnerable;
@@ -648,6 +713,7 @@ function frame(now: number): void {
 
   let targetSpeed = 30;
   let nextDir: 0 | 1 | -1 = 0;
+  let nextGear = 1;
   let nextNear = 0;
   let nitro = 0;
 
@@ -682,6 +748,7 @@ function frame(now: number): void {
     const next = race.nextCue();
     if (next) {
       nextDir = next.dir;
+      nextGear = next.targetGear;
       const bar = endless ? endless.timeline.barDurAt(songT) : barDuration(level.song);
       nextNear = Math.min(1, Math.max(0, 1 - (next.time - songT) / (2 * bar)));
     }
@@ -720,9 +787,13 @@ function frame(now: number): void {
     kmh: Math.round(speed * 2.4),
     rpm,
     nextDir,
+    nextGear,
     nextNear,
     multiplier: race?.multiplier ?? 1,
+    streak: race?.streak ?? 0,
     nitro,
+    progress: race && Number.isFinite(race.endTime) ? Math.min(1, Math.max(0, songT / race.endTime)) : null,
+    clock: race ? (endless ? clockText(songT) : `${clockText(songT)} / ${clockText(race.endTime)}`) : '',
   });
   touchPad.setVisible(phase === 'racing' && !menus.active);
   if (!booting) stage.render();

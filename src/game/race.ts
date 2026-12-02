@@ -57,6 +57,8 @@ export class Race {
   multiplier = 1;
   /** Cambios buenos seguidos desde el último fallo. */
   streak = 0;
+  /** La racha más larga de la carrera, para los resultados. */
+  bestStreak = 0;
   /** Pulso de la canción en que arranca el nitro (-1 sin nitro). */
   nitroFrom = -1;
   result: RaceResult = 'running';
@@ -161,6 +163,7 @@ export class Race {
         this.score += base * this.multiplier * (nitro ? PICKUPS.nitroShift : 1);
         if (perfect) this.addEngine(ENGINE.perfect);
         this.streak++;
+        this.bestStreak = Math.max(this.bestStreak, this.streak);
         const raised = this.streak % STREAK.every === 0 && this.raiseMultiplier();
         this.events.push({ type: 'shift', quality: perfect ? 'perfect' : 'good', cue, nitro, raised });
       } else {

@@ -46,6 +46,8 @@ stall. The timing window gets tighter with every gear.
   hatchback, a muscle car, a motorbike and a wedge supercar.
 - Three difficulty levels, local high scores, a world ranking and seven languages
   (English, Spanish, German, Portuguese, Russian, Simplified Chinese and Japanese).
+- Plays with keyboard, gamepad or touch (on-screen buttons on phones and tablets). Camera shake
+  can be turned off in the options, and it is off when the system asks for reduced motion.
 
 ![Mountain tunnels](media/tunnels.jpg)
 

@@ -51,6 +51,8 @@ export class Stage {
   private readonly composer: EffectComposer;
   private shake = 0;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
+  /** Opción del jugador: sin sacudida aunque el sistema no lo pida. */
+  shakeOn = true;
   private camX = 0;
   private readonly hemi: THREE.HemisphereLight;
 
@@ -102,10 +104,10 @@ export class Stage {
     this.renderer.toneMappingExposure = look.exposure;
   }
 
-  /** Sacudida de cámara, de 0 a 1. Si el sistema pide menos movimiento, no hay: el texto y el
-   *  sonido ya dicen lo que ha pasado. */
+  /** Sacudida de cámara, de 0 a 1. Si el sistema pide menos movimiento o el jugador la ha
+   *  quitado, no hay: el texto y el sonido ya dicen lo que ha pasado. */
   kick(amount: number): void {
-    if (this.calm.matches) return;
+    if (this.calm.matches || !this.shakeOn) return;
     this.shake = Math.max(this.shake, amount);
   }
 

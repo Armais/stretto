@@ -19,6 +19,8 @@ export interface SaveData {
   musicVolume: number;
   sfxVolume: number;
   difficulty: Difficulty;
+  /** Sacudida de cámara al cambiar y al chocar (se puede quitar en Opciones). */
+  shake: boolean;
   /** Niveles terminados (sin calar el motor). */
   passed: number[];
   /** Último nivel y coche elegidos. */
@@ -41,6 +43,7 @@ const DEFAULTS: SaveData = {
   musicVolume: 0.8,
   sfxVolume: 0.9,
   difficulty: 'normal',
+  shake: true,
   passed: [],
   lastLevel: 1,
   lastVehicle: 'compact',
