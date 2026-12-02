@@ -64,6 +64,8 @@ interface Item {
 }
 
 const POOL_PER_KIND = 4;
+/** Segundos hasta volver a probar un premio que no ha encontrado carril libre. */
+const RETRY = 0.5;
 
 /** Premios que esperan quietos sobre un carril hasta que pasas por encima. */
 export class Pickups {
@@ -108,15 +110,9 @@ export class Pickups {
 
   /**
    * Avanza los premios, saca nuevos y devuelve los que el coche recoge en este fotograma.
-   * `blocked(lane, z)` dice si un carril está ocupado por tráfico cerca de esa distancia.
+   * `free(lane)` dice si en ese carril puede salir un premio sin que haya que chocar para cogerlo.
    */
-  update(
-    dt: number,
-    playerSpeed: number,
-    playerX: number,
-    engine: number,
-    blocked: (lane: number, z: number) => boolean,
-  ): PickupKind[] {
+  update(dt: number, playerSpeed: number, playerX: number, engine: number, free: (lane: number) => boolean): PickupKind[] {
     this.clock += dt;
     for (const kind of Object.keys(this.timers) as PickupKind[]) {
       this.timers[kind] -= dt;
@@ -124,7 +120,8 @@ export class Pickups {
       this.timers[kind] = PICKUPS.every[kind] * (0.75 + Math.random() * 0.5);
       // La reparación solo sale si hace falta.
       if (kind === 'repair' && engine >= PICKUPS.repairBelow) continue;
-      this.spawn(kind, blocked);
+      // Sin carril libre ahora (un estribillo con mucho tráfico), se vuelve a probar enseguida.
+      if (!this.spawn(kind, free)) this.timers[kind] = RETRY;
     }
 
     const got: PickupKind[] = [];
@@ -146,16 +143,17 @@ export class Pickups {
     return got;
   }
 
-  private spawn(kind: PickupKind, blocked: (lane: number, z: number) => boolean): void {
+  /** Saca un premio en un carril libre. Devuelve false si no ha podido. */
+  private spawn(kind: PickupKind, free: (lane: number) => boolean): boolean {
     const it = this.items.find((x) => x.kind === kind && !x.active);
-    if (!it) return;
-    const z = -WORLD.spawnDistance;
-    const lanes = [...Array(this.road.laneCount).keys()].filter((l) => !blocked(l, z));
-    if (lanes.length === 0) return;
+    if (!it) return false;
+    const lanes = [...Array(this.road.laneCount).keys()].filter(free);
+    if (lanes.length === 0) return false;
     it.lane = lanes[Math.floor(Math.random() * lanes.length)];
     it.active = true;
-    it.group.position.set(this.road.laneX(it.lane), 0, z);
+    it.group.position.set(this.road.laneX(it.lane), 0, -WORLD.spawnDistance);
     it.group.visible = true;
+    return true;
   }
 
   private retire(it: Item): void {

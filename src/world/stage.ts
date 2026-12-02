@@ -50,6 +50,7 @@ export class Stage {
   readonly camera: THREE.PerspectiveCamera;
   private readonly composer: EffectComposer;
   private shake = 0;
+  private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private camX = 0;
   private readonly hemi: THREE.HemisphereLight;
 
@@ -101,8 +102,10 @@ export class Stage {
     this.renderer.toneMappingExposure = look.exposure;
   }
 
-  /** Sacudida de cámara, de 0 a 1. */
+  /** Sacudida de cámara, de 0 a 1. Si el sistema pide menos movimiento, no hay: el texto y el
+   *  sonido ya dicen lo que ha pasado. */
   kick(amount: number): void {
+    if (this.calm.matches) return;
     this.shake = Math.max(this.shake, amount);
   }
 

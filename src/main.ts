@@ -15,7 +15,7 @@ import { addRecord, levelUnlocked, markPassed, qualifies, save, vehicleUnlocked 
 import { barDuration, sectionAt } from './game/song';
 import { VEHICLES, vehicleById, type Vehicle, type VehicleId } from './game/vehicles';
 import { setLang, t, type TextKey } from './i18n';
-import { startGamepad } from './input/gamepad';
+import { startGamepad, usingPad } from './input/gamepad';
 import { usingTouch, watchTouch } from './input/touch';
 import { playBoot } from './ui/boot';
 import { Hud } from './ui/hud';
@@ -194,7 +194,7 @@ function startRace(levelId: number, vehicleId: VehicleId): void {
   }
   const lvl = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
   hud.setVisible(false);
-  menus.loading();
+  menus.loading(cancelLoading);
   phase = 'menu';
   const stems = lvl.song.stems
     ? loadStems(mixer.ctx, lvl.song.stems).catch((err) => {
@@ -210,7 +210,7 @@ function startRace(levelId: number, vehicleId: VehicleId): void {
 
 function startEndless(veh: Vehicle, token: number): void {
   hud.setVisible(false);
-  menus.loading();
+  menus.loading(cancelLoading);
   phase = 'menu';
   // Las canciones enteras de los niveles ocupan mucho: el infinito carga las suyas por trozos.
   dropStems();
@@ -317,6 +317,9 @@ function pauseRace(): void {
   void mixer.ctx.suspend();
   // El HUD se esconde durante la pausa: el cuentarrevoluciones taparía las teclas del menú.
   hud.setVisible(false);
+  // Los botones táctiles quedarían encima del menú y se comerían sus toques (pausa sobre
+  // «Volver», flechas sobre «Salir al menú»). Al seguir, el fotograma los vuelve a sacar.
+  touchPad.setVisible(false);
   menus.pause();
 }
 
@@ -340,8 +343,18 @@ function quitToMenu(): void {
   mixer.resume();
   hud.setVisible(false);
   hud.clearMessages();
+  // Saliendo desde la pausa, los coches y premios que había se quedarían quietos delante de la
+  // cámara en el fondo del título: fuera del menú no se mueven.
+  traffic.reset(road);
+  pickups.reset(road);
   phase = 'menu';
   menus.title();
+}
+
+/** «Volver» en la pantalla de carga: se olvida la carrera que se estaba preparando. */
+function cancelLoading(): void {
+  startToken++;
+  quitToMenu();
 }
 
 function endRace(r: Race, songT: number): void {
@@ -513,6 +526,24 @@ function collect(r: Race, kind: PickupKind, songT: number): void {
   r.collect(kind, beat, endless ? endless.timeline.barDurAt(beat) : barDuration(level.song));
 }
 
+/** Margen (s) a cada lado de la llegada de un premio en que su carril no puede tener coches. */
+const PICKUP_CLEAR = 0.7;
+
+/**
+ * ¿Puede salir un premio en este carril? No si un coche pasa por él junto al jugador cuando el
+ * premio llega (habría que chocar para cogerlo), ni si hay uno encima del punto de aparición. La
+ * llegada se calcula con las marchas de las líneas y con la velocidad de ahora, que con nitro o
+ * tras un choque es otra: el carril tiene que estar libre en las dos.
+ */
+function pickupLaneFree(lane: number, songT: number): boolean {
+  const z = -WORLD.spawnDistance;
+  if (traffic.snapshot().some((c) => c.lane === lane && Math.abs(c.z - z) < 25)) return false;
+  if (!approach) return true;
+  const scripted = approach.reach(songT, WORLD.spawnDistance);
+  const current = songT + WORLD.spawnDistance / Math.max(1, speed);
+  return !traffic.busy(lane, Math.min(scripted, current) - PICKUP_CLEAR, Math.max(scripted, current) + PICKUP_CLEAR);
+}
+
 /** Radio de Vela y, en el nivel 1 mientras no esté pasado, los textos del tutorial. */
 function messages(r: Race, songT: number): void {
   const once = (key: string, at: number, show: () => void) => {
@@ -534,8 +565,8 @@ function messages(r: Race, songT: number): void {
   if (level.id !== 1 || save.passed.includes(1)) return;
   const firstUp = r.cues.find((c) => c.dir === 1);
   const firstDown = r.cues.find((c) => c.dir === -1);
-  // Con el dedo, los textos hablan de los botones de la pantalla en vez de las teclas.
-  const tp = usingTouch() ? 'Touch' : '';
+  // Con el dedo o con mando, los textos hablan de sus botones en vez de las teclas.
+  const tp = usingTouch() ? 'Touch' : usingPad() ? 'Pad' : '';
   if (firstUp) once('tutUp', firstUp.time - 3.5, () => hud.hint(t(`tutUp${tp}` as TextKey), 4));
   once('tutLane', 9, () => hud.hint(t(`tutLane${tp}` as TextKey), 3.5));
   if (firstDown) once('tutDown', firstDown.time - 3.5, () => hud.hint(t(`tutDown${tp}` as TextKey), 4));
@@ -588,6 +619,11 @@ window.addEventListener('touchend', () => mixer.resume());
 matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
   if (e.matches && usingTouch() && phase === 'racing' && !menus.active) pauseRace();
 });
+// Al cambiar de pestaña el audio se para (Mixer); sin pausa, al volver la carrera seguía de golpe
+// en mitad de una frase. Ahora espera en el menú de pausa.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && phase === 'racing' && !menus.active) pauseRace();
+});
 
 /** Marchas y carril, con teclado, mando o pantalla. `at`: cuándo se pulsó (escala de performance.now()). */
 function raceInput(a: PadAction, at: number): void {
@@ -604,7 +640,8 @@ let bendClock = 0;
 let booting = true;
 
 function frame(now: number): void {
-  const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  const elapsed = Math.max(0, (now - lastFrame) / 1000);
+  const dt = Math.min(0.05, elapsed);
   lastFrame = now;
   clock.sample();
   const songT = songTime(now);
@@ -626,14 +663,16 @@ function frame(now: number): void {
       race.update(songT);
       invulnerable = Math.max(0, invulnerable - dt);
       if (traffic.update(songT, dt, speed, car.x, invulnerable <= 0, vehicle)) race.crash();
-      const blocked = (lane: number, z: number) => traffic.snapshot().some((c) => c.lane === lane && Math.abs(c.z - z) < 25);
-      for (const kind of pickups.update(dt, speed, car.x, race.engine, blocked)) collect(race, kind, songT);
+      for (const kind of pickups.update(dt, speed, car.x, race.engine, (lane) => pickupLaneFree(lane, songT))) collect(race, kind, songT);
       for (const ev of race.drainEvents()) handleEvent(ev);
       const nitroOn = race.nitroActive(songT);
       if (music) scheduleLayers(race, music);
       nitro = race.nitroLeft(songT);
       rpm += (targetRpm(race, songT) + (nitroOn ? 0.1 : 0) - rpm) * Math.min(1, dt * 12);
       sfx.engineSet(rpm);
+      // Los mensajes solo gastan su tiempo en carrera: tras una pausa siguen donde estaban. Con el
+      // tiempo real (no el `dt` recortado), para que un móvil lento no los deje el doble.
+      hud.tick(Math.min(0.25, elapsed));
       messages(race, songT);
       if (race.result !== 'running') endRace(race, songT);
     } else {

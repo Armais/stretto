@@ -88,6 +88,8 @@ export class Menus {
   private recordsLevel = 1;
   private recordsDiff: Difficulty = save.difficulty;
   private world: WorldState = { key: '', state: 'loading' };
+  /** La fila enfocada se ha movido con teclas o mando: en el próximo pintado se trae a la vista. */
+  private reveal = false;
 
   constructor(container: HTMLElement, actions: MenuActions) {
     this.actions = actions;
@@ -166,6 +168,7 @@ export class Menus {
       default:
         return false;
     }
+    this.reveal = true;
     this.render();
     return true;
   }
@@ -249,6 +252,9 @@ export class Menus {
   }
 
   records(): void {
+    // Se abre en lo último que se ha elegido para jugar, con la dificultad de las opciones.
+    this.recordsLevel = this.level;
+    this.recordsDiff = save.difficulty;
     this.open(
       `<h2>${t('recordsTitle')}</h2>`,
       [
@@ -297,9 +303,9 @@ export class Menus {
     if (this.active && this.body === this.recordsBody) this.render();
   }
 
-  /** Mientras se descargan las pistas de la canción. */
-  loading(): void {
-    this.open(`<h2>${t('loading')}</h2>`, [], { back: null });
+  /** Mientras se descargan las pistas de la canción. Con una conexión lenta se puede cancelar. */
+  loading(cancel: () => void): void {
+    this.open(`<h2>${t('loading')}</h2>`, [], { back: cancel });
   }
 
   pause(): void {
@@ -363,10 +369,11 @@ export class Menus {
     });
     const body = () => {
       const s = d.stats;
+      // El nombre viene del guardado del navegador: se escapa como en las tablas de récords.
       const name = naming
-        ? `<div class="m-record">${t('newRecord')}<input class="m-name" maxlength="12" value="${save.name}" placeholder="${t('enterName')}"></div>`
+        ? `<div class="m-record">${t('newRecord')}<input class="m-name" maxlength="12" value="${esc(save.name)}" placeholder="${t('enterName')}"></div>`
         : saved
-          ? `<div class="m-record"><span>${t('newRecord')}</span><b>${save.name}</b></div>`
+          ? `<div class="m-record"><span>${t('newRecord')}</span><b>${esc(save.name)}</b></div>`
           : '';
       const reach = d.endless
         ? `<div class="m-reach"><div>${t('survived', { time: d.endless.time })}</div><div>${t('reached', { lap: d.endless.lap, where: d.endless.where })}</div></div>`
@@ -526,6 +533,10 @@ export class Menus {
     this.extraKey = null;
     this.el.className = `menu ${opts.cls ?? ''}`;
     this.accent = opts.accent ?? (() => 0xffb867);
+    // Cada pantalla empieza arriba (el menú es el mismo elemento y guardaba el desplazamiento de
+    // la anterior), con su fila enfocada a la vista.
+    this.el.scrollTop = 0;
+    this.reveal = true;
     this.render();
   }
 
@@ -547,6 +558,12 @@ export class Menus {
     if (again && typed !== undefined) {
       again.value = typed;
       again.focus();
+    }
+    // En una pantalla baja la fila enfocada puede quedar fuera; con el ratón no se mueve nada, para
+    // que el menú no se desplace solo bajo el puntero.
+    if (this.reveal) {
+      this.reveal = false;
+      this.el.querySelector('.m-row.focus')?.scrollIntoView({ block: 'nearest' });
     }
   }
 

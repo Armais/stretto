@@ -553,8 +553,9 @@ html.touch .m-legend { top: calc(14px + env(safe-area-inset-top)); bottom: auto;
   cursor: pointer;
 }
 
-/* Pantallas bajas (un móvil en horizontal): todo más compacto para que quepa sin desplazar. */
-@media (max-height: 520px) {
+/* Pantallas bajas (un móvil en horizontal, o el marco de 960 × 540 de itch.io): todo más compacto
+   para que quepa sin desplazar. A 540 px de alto, sin esto, «Arrancar» quedaba fuera de la pantalla. */
+@media (max-height: 580px) {
   .menu { --gutter: clamp(16px, 4vw, 48px); }
   .menu h1 { font-size: clamp(48px, 9vw, 84px); }
   .m-sub { margin: 10px 0 18px; font-size: 15px; }

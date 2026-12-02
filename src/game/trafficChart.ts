@@ -102,6 +102,20 @@ export class Approach {
     return this.metres[i] + (this.metres[i + 1] - this.metres[i]) * (k - i);
   }
 
+  /**
+   * Instante en que el jugador, con la marcha que marcan las líneas, ha avanzado `metres` más que
+   * en `t`. Lo que avanza es lo que se le acerca el tráfico más lo que anda el propio tráfico.
+   */
+  reach(t: number, metres: number): number {
+    const from = Math.max(0, t);
+    const run = (k: number) => this.metres[k] + WORLD.trafficSpeed * k * STEP;
+    const target = this.at(from) + WORLD.trafficSpeed * from + metres;
+    for (let i = Math.floor(from / STEP); ; i++) {
+      while (this.metres.length <= i + 1) this.advance();
+      if (run(i + 1) >= target) return (i + 1) * STEP;
+    }
+  }
+
   private advance(): void {
     const t = (this.metres.length - 1) * STEP;
     while (this.next < this.cues.length && this.cues[this.next].time <= t) this.gear = this.cues[this.next++].targetGear;

@@ -63,9 +63,13 @@ function codeFor(button: number, ctx: PadContext): string | null {
   return null;
 }
 
-function stickDir(gp: Gamepad, prev: Dir | null): Dir | null {
+/**
+ * Dirección del stick izquierdo. Con `across`, solo la horizontal: en carrera el stick cambia de
+ * carril, y arriba o abajo serían cambios de marcha sin querer al moverlo de un lado a otro.
+ */
+function stickDir(gp: Gamepad, prev: Dir | null, across: boolean): Dir | null {
   const x = gp.axes[0] ?? 0;
-  const y = gp.axes[1] ?? 0;
+  const y = across ? 0 : (gp.axes[1] ?? 0);
   // La dirección que había se mantiene hasta soltar el stick; así no salta al rozar la diagonal.
   if (prev) {
     const v = prev === 'ArrowLeft' ? -x : prev === 'ArrowRight' ? x : prev === 'ArrowUp' ? -y : y;
@@ -106,7 +110,7 @@ export function startGamepad(context: () => PadContext): void {
         }
         st.buttons[i] = down;
       }
-      const stick = stickDir(gp, st.stick);
+      const stick = stickDir(gp, st.stick, ctx === 'race');
       if (stick && stick !== st.stick) press(stick);
       st.stick = stick;
       held ??= stick;
@@ -126,6 +130,8 @@ export function startGamepad(context: () => PadContext): void {
   window.addEventListener('gamepadconnected', run);
   window.addEventListener('gamepaddisconnected', (e) => {
     pads.delete(e.gamepad.index);
+    // Mando sin pilas o desenchufado en plena carrera: pausa, como el Start.
+    if (lastDevice === 'pad' && context() === 'race') press('Escape');
     if (!readPads().some(Boolean)) {
       window.clearInterval(timer);
       timer = 0;

@@ -53,8 +53,9 @@ export class Hud {
   private readonly radioEl: HTMLElement;
   private readonly hintEl: HTMLElement;
   private readonly tuneEl: HTMLElement;
-  private radioTimer = 0;
-  private hintTimer = 0;
+  /** Segundos de carrera que le quedan a cada mensaje (en pausa no corren). */
+  private radioLeft = 0;
+  private hintLeft = 0;
   private last: Partial<HudState> = {};
 
   constructor(container: HTMLElement) {
@@ -120,25 +121,34 @@ export class Hud {
     this.root.style.setProperty('--accent', `#${hex.toString(16).padStart(6, '0')}`);
   }
 
-  /** Vela habla por la radio durante `seconds`. */
+  /** Vela habla por la radio durante `seconds` de carrera. */
   radio(text: string, seconds = 7): void {
     this.radioEl.querySelector('.hud-radio-t')!.textContent = text;
     this.radioEl.classList.add('on');
-    window.clearTimeout(this.radioTimer);
-    this.radioTimer = window.setTimeout(() => this.radioEl.classList.remove('on'), seconds * 1000);
+    this.radioLeft = seconds;
   }
 
-  /** Texto de ayuda del tutorial. */
+  /** Texto de ayuda del tutorial, durante `seconds` de carrera. */
   hint(text: string, seconds = 4): void {
     this.hintEl.textContent = text;
     this.hintEl.classList.add('on');
-    window.clearTimeout(this.hintTimer);
-    this.hintTimer = window.setTimeout(() => this.hintEl.classList.remove('on'), seconds * 1000);
+    this.hintLeft = seconds;
+  }
+
+  /**
+   * Gasta el tiempo de los mensajes. Solo se llama en carrera: si el jugador pausa justo cuando
+   * sale un texto del tutorial, al volver lo sigue teniendo delante.
+   */
+  tick(dt: number): void {
+    if (this.radioLeft > 0 && (this.radioLeft -= dt) <= 0) this.radioEl.classList.remove('on');
+    if (this.hintLeft > 0 && (this.hintLeft -= dt) <= 0) this.hintEl.classList.remove('on');
   }
 
   clearMessages(): void {
     this.radioEl.classList.remove('on');
     this.hintEl.classList.remove('on');
+    this.radioLeft = 0;
+    this.hintLeft = 0;
   }
 
   /** Vuelve a escribir los textos fijos tras cambiar de idioma. */

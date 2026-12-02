@@ -44,7 +44,7 @@ stall. The timing window gets tighter with every gear.
   and more traffic.
 - **Four vehicles**, unlocked as you clear levels, each with its own engine sound: a tuned
   hatchback, a muscle car, a motorbike and a wedge supercar.
-- Three difficulty levels, latency calibration, local high scores and seven languages
+- Three difficulty levels, local high scores, a world ranking and seven languages
   (English, Spanish, German, Portuguese, Russian, Simplified Chinese and Japanese).
 
 ![Mountain tunnels](media/tunnels.jpg)

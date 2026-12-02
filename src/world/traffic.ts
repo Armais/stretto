@@ -57,6 +57,14 @@ export class Traffic {
     return this.cars.filter((c) => c.active && c.knocked === 0).map((c) => ({ lane: c.lane, z: c.mesh.position.z }));
   }
 
+  /**
+   * ¿Pasa algún coche junto al jugador por el carril `lane` entre `from` y `to` (segundos de
+   * canción)? El segundo de una pareja escalonada llega hasta medio segundo después.
+   */
+  busy(lane: number, from: number, to: number): boolean {
+    return this.groups.some((g) => g.time <= to && g.time + (g.stagger ? 0.5 : 0) >= from && g.lanes.includes(lane));
+  }
+
   /** `t`: segundos de canción. Devuelve true si el jugador choca en este fotograma. */
   update(t: number, dt: number, playerSpeed: number, playerX: number, canCrash: boolean, player = { halfLength: CAR_HALF_LENGTH, halfWidth: CAR_HALF_WIDTH }): boolean {
     if (!this.approach) return false;
