@@ -593,9 +593,17 @@ export class Menus {
     if (naming) {
       this.extraKey = (e) => {
         // El teclado del móvil (Android) suele mandar el Enter sin `code`.
-        if (e.code === 'Enter' || e.key === 'Enter') {
-          // Con mando no se puede escribir: sin nombre válido, A hace lo de la opción marcada.
-          if (!commit()) return usingPad() ? false : true;
+        if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {
+          if (commit()) return true;
+          // Sin nada escrito (o con mando, que no escribe), Enter hace lo de la opción marcada, como
+          // un clic: antes se quedaba esperando el nombre y parecía que Enter no funcionaba.
+          const typed = (this.el.querySelector<HTMLInputElement>('.m-name')?.value ?? '').trim();
+          if (!typed || usingPad()) {
+            naming = false;
+            this.extraKey = null;
+            return false;
+          }
+          this.actions.sound('deny');
           return true;
         }
         if (e.code === 'Escape') {
